@@ -20,6 +20,12 @@
   "tabRenameUnavailable": {
     "message": "Chrome does not allow Tab Switcher to rename this page."
   },
+  "tabTitleUnavailable": {
+    "message": "Could not get the original title from the site."
+  },
+  "tabTitleReloadNeeded": {
+    "message": "The site title was retrieved, but this tab still shows the old name. Reload the page to restore it."
+  },
   "cancelTabName": {
     "message": "Cancel"
   }

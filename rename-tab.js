@@ -4,7 +4,6 @@ const reset = document.querySelector("#reset");
 const save = document.querySelector("#save");
 const error = document.querySelector("#error");
 let tabUrl;
-let hasCustomName = false;
 
 document.documentElement.lang = chrome.i18n.getUILanguage();
 document.title = chrome.i18n.getMessage("renameTab");
@@ -29,10 +28,12 @@ async function initializeEditor() {
     showError("tabRenameUnavailable");
     return;
   }
-  const key = `renamedTab:${tabId}`;
-  const { [key]: saved } = await chrome.storage.session.get(key);
-  hasCustomName = saved?.url === tabUrl && Boolean(saved?.name);
-  input.value = hasCustomName ? saved.name : (tab.title ?? "").slice(0, input.maxLength);
+  const result = await chrome.runtime.sendMessage({ action: "get_tab_name" });
+  if (result.error) {
+    showError(result.error);
+    return;
+  }
+  input.value = result.name || (tab.title ?? "").slice(0, input.maxLength);
   setBusy(false);
   input.select();
 }
@@ -40,7 +41,7 @@ async function initializeEditor() {
 function setBusy(busy) {
   input.disabled = busy;
   save.disabled = busy || !input.value.trim();
-  reset.disabled = busy || !hasCustomName;
+  reset.disabled = busy;
 }
 
 function showError(message) {

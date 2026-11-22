@@ -7,7 +7,7 @@ import Sparkle
 import UserNotifications
 import ScreenCaptureKit
 
-let APP_VERSION = "3.7.5"
+let APP_VERSION = "3.7.6"
 
 // MARK: - Keyboard Shortcut Configuration
 

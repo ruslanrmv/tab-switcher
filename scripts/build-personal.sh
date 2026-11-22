@@ -6,6 +6,7 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 template="${TAB_SWITCHER_TEMPLATE:-/Applications/Tab Switcher Personal.app}"
 output="${TAB_SWITCHER_OUTPUT:-$root/dist/Tab Switcher Personal.app}"
+version="$(/usr/bin/plutil -extract version raw -o - "$root/manifest.json")"
 if [[ ! -d "$template/Contents/Frameworks/Sparkle.framework" ]]; then
     printf 'Set TAB_SWITCHER_TEMPLATE to an app bundle containing Sparkle.framework.\n' >&2
     exit 1
@@ -33,6 +34,8 @@ plist="$output/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier com.ruslanrmv.tabswitcher' "$plist"
 /usr/libexec/PlistBuddy -c 'Set :CFBundleName Tab Switcher Personal' "$plist"
 /usr/libexec/PlistBuddy -c 'Set :CFBundleDisplayName Tab Switcher Personal' "$plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" "$plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $version" "$plist"
 /usr/libexec/PlistBuddy -c 'Delete :SUFeedURL' "$plist" 2>/dev/null || true
 /usr/libexec/PlistBuddy -c 'Delete :SUPublicEDKey' "$plist" 2>/dev/null || true
 codesign --force --deep --sign - "$output"
