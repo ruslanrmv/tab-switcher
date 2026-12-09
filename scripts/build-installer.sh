@@ -38,6 +38,8 @@ cat > "$helper/Info.plist" <<'PLIST'
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST
+codesign --force --sign - "$payload/Chrome Setup.app"
+codesign --verify --strict "$payload/Chrome Setup.app"
 codesign --force --deep --sign - "$bundle/Установить Tab Switcher.app"
 codesign --verify --deep --strict "$bundle/Установить Tab Switcher.app"
 cp "$root/packaging/README.txt" "$bundle/Прочти меня.txt"

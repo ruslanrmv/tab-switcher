@@ -225,12 +225,11 @@ var doIntSwitch = function() {
 	}
 }
 
-var endSwitch = function() {
+var endSwitch = function(tabId = mru[lastIntSwitchIndex]) {
 	log("TabSwitch::END_SWITCH");
 	slowSwitchOngoing = false;
 	fastSwitchOngoing = false;
 	nativeSwitchOngoing = false;
-	var tabId = mru[lastIntSwitchIndex];
 	putExistingTabToTop(tabId);
 	printMRUSimple();
 }
@@ -525,13 +524,13 @@ var connectNativeHost = function() {
 					pingTimeout = null;
 				}
 			} else if (message.action === "cycle_next") {
-				queueNativeAction(() => handleNativeCycle(1, message.show_ui, message.current_window_only));
+				queueNativeAction(() => handleNativeCycle(1, message.show_ui, message.current_window_only, message.hoveredTabId));
 			} else if (message.action === "cycle_prev") {
-				queueNativeAction(() => handleNativeCycle(-1, message.show_ui, message.current_window_only));
+				queueNativeAction(() => handleNativeCycle(-1, message.show_ui, message.current_window_only, message.hoveredTabId));
 			} else if (message.action === "request_show_ui") {
 				queueNativeAction(() => handleRequestShowUI(message.current_window_only));
 			} else if (message.action === "end_switch") {
-				queueNativeAction(() => handleNativeEndSwitch());
+				queueNativeAction(() => handleNativeEndSwitch(message.hoveredTabId));
 			} else if (message.action === "copy_url") {
 				handleCopyUrl();
 			} else if (message.action === "error_no_accessibility") {
@@ -629,7 +628,7 @@ var isThisProfileFocused = async function() {
 // Handle cycle in either direction
 // direction: 1 for next, -1 for prev
 // showUI: whether to show the visual switcher
-var handleNativeCycle = async function(direction, showUI, windowOnly) {
+var handleNativeCycle = async function(direction, showUI, windowOnly, hoveredTabId) {
 	log("TabSwitch::NATIVE_CYCLE direction=" + direction + " showUI=" + showUI + " currentWindowOnly=" + windowOnly);
 	
 	// CRITICAL: Check if this profile's window is focused before responding
@@ -662,6 +661,13 @@ var handleNativeCycle = async function(direction, showUI, windowOnly) {
 	if (filteredMru.length === 0) {
 		log("TabSwitch::No tabs in filtered MRU");
 		return;
+	}
+
+	if (uiShownDuringSwitch) {
+		var hoveredIndex = filteredMru.indexOf(hoveredTabId);
+		if (hoveredIndex !== -1) {
+			intSwitchCount = hoveredIndex;
+		}
 	}
 	
 	// Move selection - but DON'T switch yet
@@ -718,12 +724,16 @@ var handleRequestShowUI = async function(windowOnly) {
 	}
 };
 
-var handleNativeEndSwitch = async function() {
+var handleNativeEndSwitch = async function(hoveredTabId) {
 	log("TabSwitch::NATIVE_END_SWITCH, switching to index: " + lastIntSwitchIndex);
 	
 	// Only handle end switch if we were the one doing the switch
 	// Check if this profile is focused OR if we had started a switch
 	if (nativeSwitchOngoing) {
+		var tabIdToActivate = uiShownDuringSwitch && filteredMru.includes(hoveredTabId)
+			? hoveredTabId
+			: filteredMru[lastIntSwitchIndex];
+
 		// Tell native host to hide the switcher (if it was shown)
 		if (uiShownDuringSwitch) {
 			sendToNativeHost({
@@ -742,8 +752,7 @@ var handleNativeEndSwitch = async function() {
 			return;
 		}
 		
-		// NOW actually switch to the selected tab (use filteredMru which was set during this switch)
-		var tabIdToActivate = filteredMru[lastIntSwitchIndex];
+		// NOW actually switch to the selected tab from this switch session
 		if (tabIdToActivate) {
 			chrome.tabs.get(tabIdToActivate, function(tab) {
 				if (tab) {
@@ -754,7 +763,7 @@ var handleNativeEndSwitch = async function() {
 		}
 		
 		// End the switch and update MRU
-		endSwitch();
+		endSwitch(tabIdToActivate ?? null);
 		
 		// Reset filtered state
 		filteredMru = [];

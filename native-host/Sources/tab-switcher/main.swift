@@ -7,7 +7,7 @@ import Sparkle
 import UserNotifications
 import ScreenCaptureKit
 
-let APP_VERSION = "3.7.6"
+let APP_VERSION = "3.7.7"
 
 // MARK: - Keyboard Shortcut Configuration
 
@@ -1224,11 +1224,13 @@ class TabSwitcherState: ObservableObject {
     @Published var isVisible = false
     @Published var tabs: [TabInfo] = []
     @Published var selectedIndex: Int = 0
+    @Published private(set) var hoveredTabId: Int?
     
     func showSwitcher(tabs: [TabInfo], selectedIndex: Int) {
         DispatchQueue.main.async {
             self.tabs = tabs
             self.selectedIndex = selectedIndex
+            self.hoveredTabId = nil
             self.isVisible = true
         }
     }
@@ -1238,10 +1240,22 @@ class TabSwitcherState: ObservableObject {
             self.selectedIndex = index
         }
     }
+
+    func selectHoveredTab(id: Int) {
+        guard isVisible, hoveredTabId != id else { return }
+        hoveredTabId = id
+    }
+
+    func takeHoveredTabId() -> Int? {
+        let id = hoveredTabId
+        hoveredTabId = nil
+        return id
+    }
     
     func hideSwitcher() {
         DispatchQueue.main.async {
             self.isVisible = false
+            self.hoveredTabId = nil
         }
     }
 }
@@ -1474,8 +1488,13 @@ struct TabSwitcherView: View {
                         ForEach(Array(state.tabs.enumerated()), id: \.element.id) { index, tab in
                             TabCardView(
                                 tab: tab,
-                                isSelected: index == state.selectedIndex
+                                isSelected: state.hoveredTabId.map { $0 == tab.id } ?? (index == state.selectedIndex)
                             )
+                            .overlay {
+                                TabCardMouseTracker {
+                                    state.selectHoveredTab(id: tab.id)
+                                }
+                            }
                             .id(tab.id)
                         }
                     }
@@ -1490,7 +1509,7 @@ struct TabSwitcherView: View {
                     }
                 }
                 .onChange(of: state.selectedIndex) {
-                    guard state.tabs.indices.contains(state.selectedIndex) else { return }
+                    guard state.hoveredTabId == nil, state.tabs.indices.contains(state.selectedIndex) else { return }
                     withAnimation(.easeOut(duration: 0.1)) {
                         proxy.scrollTo(state.tabs[state.selectedIndex].id, anchor: .center)
                     }
@@ -1504,6 +1523,37 @@ struct TabSwitcherView: View {
                 RoundedRectangle(cornerRadius: 20)
                     .stroke(Color.white.opacity(0.16), lineWidth: 1)
             )
+        }
+    }
+}
+
+private struct TabCardMouseTracker: NSViewRepresentable {
+    let onMove: () -> Void
+
+    func makeNSView(context: Context) -> TrackingView {
+        let view = TrackingView()
+        view.addTrackingArea(NSTrackingArea(
+            rect: .zero,
+            options: [.mouseMoved, .activeAlways, .inVisibleRect],
+            owner: view
+        ))
+        return view
+    }
+
+    func updateNSView(_ view: TrackingView, context: Context) {
+        view.onMove = onMove
+    }
+
+    final class TrackingView: NSView {
+        var onMove: (() -> Void)?
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func mouseMoved(with event: NSEvent) {
+            // Only pointer movement selects a card. Opening or scrolling the carousel
+            // underneath a stationary pointer must preserve the keyboard selection.
+            guard visibleRect.contains(convert(event.locationInWindow, from: nil)) else { return }
+            onMove?()
         }
     }
 }
@@ -1630,6 +1680,7 @@ class TabSwitcherWindow: NSPanel {
         self.hasShadow = true
         self.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         self.isMovableByWindowBackground = false
+        self.acceptsMouseMovedEvents = true
         
         let hostingView = NSHostingView(rootView: TabSwitcherView())
         self.contentView = hostingView
@@ -2369,11 +2420,13 @@ func setupNotificationListener() {
         debugLog("Received ctrl-tab notification for our browser: direction=\(direction), showUI=\(showUI)")
         
         // Send to our extension
-        sendMessage([
+        var message: [String: Any] = [
             "action": direction,
             "show_ui": showUI,
             "current_window_only": !combineWindows
-        ])
+        ]
+        message["hoveredTabId"] = TabSwitcherState.shared.takeHoveredTabId()
+        sendMessage(message)
     }
     
     center.addObserver(forName: NSNotification.Name(ctrlReleaseNotificationName), object: nil, queue: .main) { notification in
@@ -2386,7 +2439,9 @@ func setupNotificationListener() {
         }
         
         debugLog("Received ctrl-release notification")
-        sendAction("end_switch")
+        var message: [String: Any] = ["action": "end_switch"]
+        message["hoveredTabId"] = TabSwitcherState.shared.hoveredTabId
+        sendMessage(message)
     }
     
     center.addObserver(forName: NSNotification.Name("com.tabswitcher.requestShowUI"), object: nil, queue: .main) { notification in
